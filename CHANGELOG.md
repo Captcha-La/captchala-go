@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - README in Japanese, Korean, Spanish, Portuguese (BR) and German, with a language switcher in every README.
-- Validation, token issuing and moderation always use the CaptchaLa API endpoints (`https://verify.captcha.la`; offline tokens keep using the backup service).
 
 ## [1.2.4] - 2026-11-12
 
@@ -74,15 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - `Client.IssueServerToken(action) (*IssueResult, error)` and
   `Client.IssueServerTokenWithOptions(action, IssueOptions) (*IssueResult, error)` —
-  mint a one-time `sct_` server token via `POST /v1/server/challenge/issue`.
+  mint a one-time `sct_` server token.
   Hand the returned token to the browser SDK as the `serverToken` prop for the
   recommended production flow (single-use, action-scoped, optionally IP/UID-bound).
 - `Client.ModerationCheck(input []ModerationItem, userID) (*ModerationResult, error)` —
-  multi-modal content moderation (`POST /v1/moderation/check`). `input` mixes
+  multi-modal content moderation. `input` mixes
   text and `image_url` items in OpenAI-compatible format. Helper constructors
   `TextItem(text)` and `ImageURLItem(url)` provided.
 - `Client.ModerationText(text, userID) (*ModerationResult, error)` —
-  convenience wrapper for plain-text moderation (`POST /v1/moderation/text`).
+  convenience wrapper for plain-text moderation.
 - New result types `IssueResult`, `IssueOptions`, `ModerationResult`,
   `ModerationItem` mirror the `ValidateResult` shape — explicit fields,
   `HasCategory(...names)` helper on `ModerationResult`.
