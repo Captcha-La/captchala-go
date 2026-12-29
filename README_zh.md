@@ -154,6 +154,29 @@ type IssueOptions struct {
 }
 ```
 
+### 终端用户身份
+
+如果你的服务器知道用户是谁，可以传入用户 ID、登录名、邮箱、手机号（带国家码）和场景（`login`、`register`、`sms`、`payment`）。频率限制、名单和规则就能按用户生效，而不只是按 IP。字段都是可选的；不要传浏览器或 App 自己上报的值。
+
+```go
+issue, err := client.IssueServerTokenWithOptions("login", captchala.IssueOptions{
+    BindUID:   user.ID,
+    BindEmail: user.Email,
+    BindPhone: user.Phone, // +8613800138000
+    Scene:     "login",
+})
+
+result, err := client.ValidateWith(token, captchala.ValidateOptions{
+    ClientIP: ip,
+    Identity: captchala.Identity{UID: user.ID, Email: user.Email, Scene: "login"},
+})
+if err != nil || !result.Valid || result.BindingMismatch() {
+    // reject
+}
+```
+
+不一致不会让 token 失效。如果 token 不能被其他用户使用，请自行拒绝请求。
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 多模态内容审核。`input` 是 `ModerationItem` 切片 — 文本和 image_url 可以在一次

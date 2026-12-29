@@ -138,6 +138,13 @@ type ValidateResult struct {
 	// UID is the user ID bound via bind_uid at server_token issuance time.
 	// Use this to verify the pass_token was issued for the expected user.
 	UID string `json:"uid,omitempty"`
+	// Binding is the end-user identity bound when the server_token was issued
+	// (nil when nothing was bound; fields that were not bound are empty).
+	Binding *Identity `json:"binding,omitempty"`
+	// BindingMatch has one entry ("uid", "account", "email", "phone") per field
+	// sent both at issue and at validate. A mismatch does not make Valid false;
+	// see BindingMismatch.
+	BindingMatch map[string]bool `json:"binding_match,omitempty"`
 	// Error contains the error message if validation failed
 	Error string `json:"error,omitempty"`
 	// Warning contains warning message (e.g., for client-only tokens)
@@ -153,6 +160,28 @@ type ValidateResult struct {
 	// CaptchaArgs is the solve-context echo (Geetest-style). All fields are
 	// informational and MUST NOT be used for the pass/fail decision.
 	CaptchaArgs CaptchaArgs `json:"captcha_args"`
+}
+
+// BindingMismatch reports whether the token was issued for another user than
+// the one sent at validate. Valid stays true; reject the request yourself if it
+// matters.
+func (r *ValidateResult) BindingMismatch() bool {
+	for _, same := range r.BindingMatch {
+		if !same {
+			return true
+		}
+	}
+	return false
+}
+
+// Identity is your end user as your server knows them. All fields are optional;
+// send only what you need. Never pass values reported by the browser or app.
+type Identity struct {
+	UID     string `json:"uid,omitempty"`     // your internal user ID (max 128 bytes)
+	Account string `json:"account,omitempty"` // login name the user typed
+	Email   string `json:"email,omitempty"`
+	Phone   string `json:"phone,omitempty"` // with country code, e.g. +8613800138000
+	Scene   string `json:"scene,omitempty"` // login, register, sms, payment or default
 }
 
 // CaptchaArgs is the solve-time context the platform recorded, echoed back on
@@ -188,6 +217,12 @@ type validateRequest struct {
 	// ClientIP is optional but recommended (omitempty): the end-user's IP from
 	// your inbound request, used for additional risk checks. Safe to omit.
 	ClientIP string `json:"client_ip,omitempty"`
+
+	BindUID     string `json:"bind_uid,omitempty"`
+	BindAccount string `json:"bind_account,omitempty"`
+	BindEmail   string `json:"bind_email,omitempty"`
+	BindPhone   string `json:"bind_phone,omitempty"`
+	Scene       string `json:"scene,omitempty"`
 }
 
 // NewClient creates a new Captchala client with default timeout (5 seconds)
@@ -207,13 +242,13 @@ func NewClientWithTimeout(appKey, appSecret string, timeout time.Duration) *Clie
 
 // Validate validates a captcha token and consumes it
 func (c *Client) Validate(token string) (*ValidateResult, error) {
-	return c.validateInternal(token, false, "")
+	return c.validateInternal(token, ValidateOptions{})
 }
 
 // ValidateWithOptions validates a captcha token with options.
 // If keepToken is true, the token will not be consumed and can be validated again.
 func (c *Client) ValidateWithOptions(token string, keepToken bool) (*ValidateResult, error) {
-	return c.validateInternal(token, keepToken, "")
+	return c.validateInternal(token, ValidateOptions{KeepToken: keepToken})
 }
 
 // ValidateWithClientIP validates a token and forwards the end-user IP.
@@ -222,13 +257,26 @@ func (c *Client) ValidateWithOptions(token string, keepToken bool) (*ValidateRes
 // inbound request; it is used for additional risk checks. Otherwise use
 // Validate / ValidateWithOptions.
 func (c *Client) ValidateWithClientIP(token string, keepToken bool, clientIP string) (*ValidateResult, error) {
-	return c.validateInternal(token, keepToken, clientIP)
+	return c.validateInternal(token, ValidateOptions{KeepToken: keepToken, ClientIP: clientIP})
+}
+
+// ValidateOptions are optional knobs for ValidateWith.
+type ValidateOptions struct {
+	KeepToken bool     // the token is not consumed and can be validated again
+	ClientIP  string   // end-user IP from your inbound request (recommended)
+	Identity  Identity // your end user; compared with the identity bound at issue
+}
+
+// ValidateWith validates a token with all options, including the end-user
+// identity (user ID, login name, e-mail, phone, scene).
+func (c *Client) ValidateWith(token string, opts ValidateOptions) (*ValidateResult, error) {
+	return c.validateInternal(token, opts)
 }
 
 // validateInternal performs the actual token validation.
-// clientIP is optional; when non-empty it is included in the request body
+// opts.ClientIP is optional; when non-empty it is included in the request body
 // so the backend can perform bind_ip verification.
-func (c *Client) validateInternal(token string, keepToken bool, clientIP string) (*ValidateResult, error) {
+func (c *Client) validateInternal(token string, opts ValidateOptions) (*ValidateResult, error) {
 	// Handle empty token
 	if token == "" {
 		return &ValidateResult{
@@ -271,8 +319,14 @@ func (c *Client) validateInternal(token string, keepToken bool, clientIP string)
 	// pass/fail on a caller IP (see validateRequest.ClientIP).
 	reqBody := validateRequest{
 		PassToken: token,
-		KeepToken: keepToken,
-		ClientIP:  clientIP,
+		KeepToken: opts.KeepToken,
+		ClientIP:  opts.ClientIP,
+
+		BindUID:     opts.Identity.UID,
+		BindAccount: opts.Identity.Account,
+		BindEmail:   opts.Identity.Email,
+		BindPhone:   opts.Identity.Phone,
+		Scene:       opts.Identity.Scene,
 	}
 
 	jsonBody, err := json.Marshal(reqBody)
@@ -344,6 +398,23 @@ func (c *Client) validateInternal(token string, keepToken bool, clientIP string)
 			}
 			if uid, ok := apiResp.Data["uid"].(string); ok {
 				result.UID = uid
+			}
+			if b, ok := apiResp.Data["binding"].(map[string]interface{}); ok {
+				str := func(k string) string { v, _ := b[k].(string); return v }
+				id := Identity{UID: str("uid"), Account: str("account"), Email: str("email"), Phone: str("phone"), Scene: str("scene")}
+				if id != (Identity{}) {
+					result.Binding = &id
+				}
+			}
+			if m, ok := apiResp.Data["binding_match"].(map[string]interface{}); ok {
+				for k, v := range m {
+					if same, ok := v.(bool); ok {
+						if result.BindingMatch == nil {
+							result.BindingMatch = map[string]bool{}
+						}
+						result.BindingMatch[k] = same
+					}
+				}
 			}
 			// captcha_args: solve-context echo (informational only).
 			if ca, ok := apiResp.Data["captcha_args"].(map[string]interface{}); ok {
@@ -546,6 +617,11 @@ type IssueOptions struct {
 	TTL       int    // Lifetime in seconds; server enforces a hard upper bound
 	MaxUses   int    // SDK retry budget; verification is still single-pass
 	BindUID   string // User ID to bind; pair with ValidateResult.UID on verify side
+
+	BindAccount string // login name the user typed
+	BindEmail   string // e-mail address
+	BindPhone   string // phone number with country code, e.g. +8613800138000
+	Scene       string // login, register, sms, payment or default
 }
 
 // IssueServerToken mints a one-time server_token for the given action.
@@ -571,8 +647,13 @@ func (c *Client) IssueServerTokenWithOptions(action string, opts IssueOptions) (
 	if opts.MaxUses > 0 {
 		body["max_uses"] = opts.MaxUses
 	}
-	if opts.BindUID != "" {
-		body["bind_uid"] = opts.BindUID
+	for k, v := range map[string]string{
+		"bind_uid": opts.BindUID, "bind_account": opts.BindAccount, "bind_email": opts.BindEmail,
+		"bind_phone": opts.BindPhone, "scene": opts.Scene,
+	} {
+		if v != "" {
+			body[k] = v
+		}
 	}
 
 	url := c.issueURL

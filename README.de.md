@@ -163,6 +163,29 @@ type IssueOptions struct {
 }
 ```
 
+### Identität des Endnutzers
+
+Wenn Ihr Server weiß, wer der Nutzer ist, senden Sie Nutzer-ID, Anmeldename, E-Mail, Telefonnummer (mit Landesvorwahl) und Szene (`login`, `register`, `sms`, `payment`). Limits, Listen und Regeln wirken dann pro Nutzer und nicht nur pro IP. Alle Felder sind optional; übergeben Sie keine Werte, die Browser oder App melden.
+
+```go
+issue, err := client.IssueServerTokenWithOptions("login", captchala.IssueOptions{
+    BindUID:   user.ID,
+    BindEmail: user.Email,
+    BindPhone: user.Phone, // +8613800138000
+    Scene:     "login",
+})
+
+result, err := client.ValidateWith(token, captchala.ValidateOptions{
+    ClientIP: ip,
+    Identity: captchala.Identity{UID: user.ID, Email: user.Email, Scene: "login"},
+})
+if err != nil || !result.Valid || result.BindingMismatch() {
+    // reject
+}
+```
+
+Eine Abweichung macht das Token nicht ungültig. Lehnen Sie die Anfrage selbst ab, wenn ein anderer Nutzer es nicht verwenden darf.
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 Multimodale Inhaltsmoderation. `input` ist ein Slice von `ModerationItem`; Text- und

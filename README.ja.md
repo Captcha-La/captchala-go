@@ -163,6 +163,29 @@ type IssueOptions struct {
 }
 ```
 
+### エンドユーザーの識別情報
+
+サーバー側でユーザーが分かる場合は、ユーザー ID、ログイン名、メールアドレス、電話番号（国番号付き）、シーン（`login`、`register`、`sms`、`payment`）を送れます。制限、リスト、ルールが IP 単位だけでなくユーザー単位でも働きます。項目はすべて任意です。ブラウザやアプリが申告した値は渡さないでください。
+
+```go
+issue, err := client.IssueServerTokenWithOptions("login", captchala.IssueOptions{
+    BindUID:   user.ID,
+    BindEmail: user.Email,
+    BindPhone: user.Phone, // +8613800138000
+    Scene:     "login",
+})
+
+result, err := client.ValidateWith(token, captchala.ValidateOptions{
+    ClientIP: ip,
+    Identity: captchala.Identity{UID: user.ID, Email: user.Email, Scene: "login"},
+})
+if err != nil || !result.Valid || result.BindingMismatch() {
+    // reject
+}
+```
+
+一致しなくてもトークンは無効になりません。別のユーザーに使わせてはいけない場合は、自分でリクエストを拒否してください。
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 マルチモーダルのコンテンツモデレーションです。`input` は `ModerationItem` のスライスで、

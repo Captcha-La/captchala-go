@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-29
+
+### Added
+- End-user identity: `IssueOptions` takes `BindAccount`, `BindEmail`, `BindPhone` and `Scene` besides `BindUID`; `ValidateWith(token, ValidateOptions)` sends the same fields at validate.
+- `ValidateResult.Binding`, `BindingMatch` and `BindingMismatch()`: the identity bound at issue and whether it is the same user.
+
 ## [1.2.5] - 2026-11-27
 
 ### Changed

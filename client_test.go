@@ -655,3 +655,40 @@ func TestIssueSendsBindIP(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestIdentityFieldsAreSentAndComparedBack(t *testing.T) {
+	var bodies []map[string]interface{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		if _, issue := b["action"]; issue {
+			_, _ = w.Write([]byte(`{"code":0,"data":{"server_token":"sct_x"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"data":{"valid":true,"uid":"42","binding":{"uid":"42","account":null,"email":"a@b.example","phone":null,"scene":"login"},"binding_match":{"uid":true,"email":false}}}`))
+	}))
+	defer srv.Close()
+	c := NewClient("k", "s")
+	c.baseURL, c.issueURL = srv.URL, srv.URL
+	if _, err := c.IssueServerTokenWithOptions("login", IssueOptions{BindUID: "42", BindAccount: "alice", BindEmail: "a@b.example", BindPhone: "+8613800138000", Scene: "login"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := c.ValidateWith("pt_abc", ValidateOptions{ClientIP: "1.2.3.4", Identity: Identity{UID: "42", Account: "alice", Email: "a@b.example", Phone: "+8613800138000", Scene: "login"}})
+	if err != nil || !r.Valid {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for i, b := range bodies {
+		for k, v := range map[string]string{"bind_uid": "42", "bind_account": "alice", "bind_email": "a@b.example", "bind_phone": "+8613800138000", "scene": "login"} {
+			if b[k] != v {
+				t.Errorf("request %d: %s = %v, want %s", i, k, b[k], v)
+			}
+		}
+	}
+	if r.Binding == nil || *r.Binding != (Identity{UID: "42", Email: "a@b.example", Scene: "login"}) || !r.BindingMismatch() || !r.BindingMatch["uid"] {
+		t.Errorf("result %+v %+v", r.Binding, r.BindingMatch)
+	}
+	if r, _ = c.Validate("pt_abc"); len(bodies) != 3 || len(bodies[2]) != 2 {
+		t.Errorf("a plain validate sends %v", bodies[len(bodies)-1])
+	}
+}
