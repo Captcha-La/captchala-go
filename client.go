@@ -37,6 +37,12 @@ const (
 	ModerationCheckURL = "https://verify.captcha.la/v1/moderation/check"
 	// ModerationTextURL plain-text moderation — POST /v1/moderation/text
 	ModerationTextURL = "https://verify.captcha.la/v1/moderation/text"
+	// RiskURL asks what to do with a key action — POST /v1/bot/risk
+	RiskURL = "https://verify.captcha.la/v1/bot/risk"
+	// OutcomeURL reports what became of an action — POST /v1/bot/outcome
+	OutcomeURL = "https://verify.captcha.la/v1/bot/outcome"
+	// EraseUserURL deletes what is stored about one end user — POST /v1/bot/user/erase
+	EraseUserURL = "https://verify.captcha.la/v1/bot/user/erase"
 
 	// Token prefixes
 	PrefixMain    = "pt_"      // Main API token prefix
@@ -120,7 +126,7 @@ type Client struct {
 	RejectClientOnly bool
 	client           *http.Client
 	// Endpoint overrides for this package's tests only.
-	baseURL, backupURL, issueURL, moderationCheckURL, moderationTextURL string
+	baseURL, backupURL, issueURL, moderationCheckURL, moderationTextURL, fraudURL string
 }
 
 // ValidateResult contains the validation result

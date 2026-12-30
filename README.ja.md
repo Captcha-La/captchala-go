@@ -186,6 +186,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 一致しなくてもトークンは無効になりません。別のユーザーに使わせてはいけない場合は、自分でリクエストを拒否してください。
 
+### 重要な操作を保護する（不正防止）
+
+登録、ログイン、注文、コメントの時点で一度問い合わせると、推奨が返ります：`allow`（許可）、`challenge`（追加の確認）、`deny`（拒否）。トークンはページ側で `BotSignal.getToken('signup')` から取得し、1 回だけ使えます。アプリで不正防止を有効にしておく必要があります。
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // 応答がない場合の値。支払いでは challenge を選べます
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// 後から：結果の報告と、ユーザーの保存データの削除
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`：`IP` はサーバーから見た訪問者の IP です（推奨）。`Scene`、`Device`、`User` は任意です。
+- `Client.Outcome` / `Client.UserOutcome`：`succeeded`、`failed`、`confirmed`、`paid`、`refunded`、`chargeback`、`fraud`、`legitimate` のいずれか。以後の判定が良くなります。
+- `Client.EraseUser`：すべてのアプリから、その人について保存した内容を削除します。通常は数分で完了します。
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 マルチモーダルのコンテンツモデレーションです。`input` は `ModerationItem` のスライスで、

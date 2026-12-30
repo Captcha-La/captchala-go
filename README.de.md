@@ -186,6 +186,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 Eine Abweichung macht das Token nicht ungültig. Lehnen Sie die Anfrage selbst ab, wenn ein anderer Nutzer es nicht verwenden darf.
 
+### Wichtige Aktionen schützen (Betrugsprävention)
+
+Fragen Sie einmal nach, bei Registrierung, Anmeldung, Bestellung oder Kommentar, und Sie erhalten eine Empfehlung: `allow` (zulassen), `challenge` (weiteren Nachweis verlangen) oder `deny` (ablehnen). Die Seite holt das Token mit `BotSignal.getToken('signup')`; es gilt nur einmal. Die Betrugsprävention muss für die App aktiviert sein.
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // gilt, wenn keine Antwort kommt; bei Zahlungen ist challenge möglich
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// später: Ergebnis melden und gespeicherte Daten eines Nutzers löschen
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`: `IP` ist die IP des Besuchers aus Sicht Ihres Servers (empfohlen). `Scene`, `Device` und `User` sind optional.
+- `Client.Outcome` / `Client.UserOutcome`: `succeeded`, `failed`, `confirmed`, `paid`, `refunded`, `chargeback`, `fraud` oder `legitimate`. Spätere Antworten werden dadurch besser.
+- `Client.EraseUser`: löscht alles, was über eine Person in allen Ihren Apps gespeichert ist, meist innerhalb weniger Minuten.
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 Multimodale Inhaltsmoderation. `input` ist ein Slice von `ModerationItem`; Text- und

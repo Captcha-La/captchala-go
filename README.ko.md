@@ -185,6 +185,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 일치하지 않아도 토큰은 무효가 되지 않습니다. 다른 사용자가 토큰을 쓰면 안 되는 경우 요청을 직접 거부하세요.
 
+### 중요한 동작 보호(사기 방지)
+
+가입, 로그인, 주문, 댓글 시점에 한 번 물어보면 권장 사항을 받습니다: `allow`(허용), `challenge`(추가 확인), `deny`(거부). 토큰은 페이지에서 `BotSignal.getToken('signup')`으로 받으며 한 번만 쓸 수 있습니다. 앱에서 사기 방지를 켜 두어야 합니다.
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // 응답이 없을 때 쓰는 값. 결제에는 challenge를 선택할 수 있습니다
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// 나중에: 결과 보고와 사용자 저장 데이터 삭제
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`: `IP`는 서버에서 본 방문자 IP입니다(권장). `Scene`, `Device`, `User`는 선택 사항입니다.
+- `Client.Outcome` / `Client.UserOutcome`: `succeeded`, `failed`, `confirmed`, `paid`, `refunded`, `chargeback`, `fraud`, `legitimate` 중 하나. 이후 결과가 더 정확해집니다.
+- `Client.EraseUser`: 모든 앱에서 그 사람에 대해 저장된 내용을 삭제합니다. 보통 몇 분이면 끝납니다.
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 멀티모달 콘텐츠 모더레이션입니다. `input`은 `ModerationItem`의 슬라이스이며,

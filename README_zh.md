@@ -177,6 +177,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 不一致不会让 token 失效。如果 token 不能被其他用户使用，请自行拒绝请求。
 
+### 保护关键动作（反欺诈）
+
+在注册、登录、下单或评论时问一次，得到建议：`allow`（放行）、`challenge`（再验证一次）或 `deny`（拒绝）。页面用 `BotSignal.getToken('signup')` 取凭证，只能用一次。应用需要先开启反欺诈。
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // 没有得到回答时使用；付款类动作可以选 challenge
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// 之后：回报结果，以及删除某个用户的存储内容
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`：`IP` 是你的服务器看到的访客 IP（建议传）。`Scene`、`Device`、`User` 可选。
+- `Client.Outcome` / `Client.UserOutcome`：`succeeded`、`failed`、`confirmed`、`paid`、`refunded`、`chargeback`、`fraud` 或 `legitimate`。回报后，后面的结果会更准。
+- `Client.EraseUser`：删除你所有应用中关于此人的全部存储内容，通常几分钟完成。
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 多模态内容审核。`input` 是 `ModerationItem` 切片 — 文本和 image_url 可以在一次

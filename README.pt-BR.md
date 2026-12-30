@@ -186,6 +186,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 Uma divergência não invalida o token. Rejeite você mesmo a requisição se outro usuário não puder usá-lo.
 
+### Proteger ações importantes (prevenção a fraudes)
+
+Pergunte uma vez, no cadastro, login, compra ou comentário, e receba uma recomendação: `allow` (permitir), `challenge` (pedir mais uma prova) ou `deny` (recusar). A página obtém o token com `BotSignal.getToken('signup')`; ele vale uma única vez. A prevenção a fraudes precisa estar ativada no aplicativo.
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // usado quando não há resposta; para pagamentos, você pode escolher challenge
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// depois: informar o resultado e apagar o que está guardado sobre um usuário
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`: `IP` é o IP do visitante visto pelo seu servidor (recomendado). `Scene`, `Device` e `User` são opcionais.
+- `Client.Outcome` / `Client.UserOutcome`: `succeeded`, `failed`, `confirmed`, `paid`, `refunded`, `chargeback`, `fraud` ou `legitimate`. Melhora as respostas seguintes.
+- `Client.EraseUser`: apaga tudo o que está guardado sobre uma pessoa em todos os seus aplicativos, normalmente em alguns minutos.
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 Moderação de conteúdo multimodal. `input` é um slice de `ModerationItem`; entradas de

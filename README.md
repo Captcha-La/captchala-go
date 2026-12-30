@@ -186,6 +186,32 @@ if err != nil || !result.Valid || result.BindingMismatch() {
 
 A mismatch does not make the token invalid. Reject the request yourself if a token must not be used by another user.
 
+### Protect key actions (Fraud Prevention)
+
+Ask once, at sign-up, login, checkout or a comment, and get a recommendation: `allow`, `challenge` or `deny`. The page gets the token with `BotSignal.getToken('signup')`; it works once. Fraud Prevention must be enabled for the app.
+
+```go
+ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+recommendation := captchala.Allow // used when there is no answer; choose challenge for payments
+risk, err := client.Risk(r.FormValue("bot_token"), "signup", captchala.RiskOptions{
+	IP:   ip,
+	User: captchala.RiskUser{ID: "1042", Email: "jane@example.com"},
+})
+if err == nil {
+	recommendation = risk.Recommendation // allow, challenge or deny
+}
+
+// later: what became of it, and deleting what is stored about a user
+if err == nil {
+	_ = client.Outcome(risk.EventID, "succeeded")
+}
+_ = client.EraseUser(captchala.RiskUser{ID: "1042"})
+```
+
+- `Client.Risk`: `IP` is the visitor's IP as your server sees it (recommended). `Scene`, `Device` and `User` are optional.
+- `Client.Outcome` / `Client.UserOutcome`: `succeeded`, `failed`, `confirmed`, `paid`, `refunded`, `chargeback`, `fraud` or `legitimate`. It makes later answers better.
+- `Client.EraseUser`: deletes everything stored about one person in all your apps, usually within minutes.
+
 ### `Client.ModerationCheck(input []ModerationItem, userID string) (*ModerationResult, error)`
 
 Multi-modal content moderation. `input` is a slice of `ModerationItem` —
